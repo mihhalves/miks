@@ -1,0 +1,202 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  AGENCY
+  CLIENT
+}
+
+enum IntegrationType {
+  META_ADS
+  GOOGLE_ADS
+  GA4
+  SEARCH_CONSOLE
+}
+
+enum ScheduleType {
+  MANUAL
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(AGENCY)
+  refreshToken String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Multi-Tenant Relationships
+  agencyId String?
+  agency   Agency? @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
+}
+
+model Agency {
+  id          String   @id @default(uuid())
+  name        String
+  companyName String
+  logoUrl     String?
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users         User[]
+  clients       Client[]
+  subscriptions Subscription[]
+}
+
+model Client {
+  id              String   @id @default(uuid())
+  agencyId        String
+  agency          Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  name            String
+  companyName     String
+  whatsapp        String?
+  email           String?
+  logoUrl         String?
+  website         String?
+  responsibleName String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  integrations Integrations[]
+  campaigns    Campaign[]
+  metrics      Metric[]
+  reports      Report[]
+  manualLeads  WhatsAppLead[]
+}
+
+model Integrations {
+  id           String          @id @default(uuid())
+  clientId     String
+  client       Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  type         IntegrationType
+  status       String          @default("CONNECTED") // CONNECTED, EXPIRED, DISCONNECTED
+  credentials  Json            // Tokens OAuth, IDs de Contas, etc.
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  campaigns Campaign[]
+
+  @@unique([clientId, type])
+}
+
+model Campaign {
+  id            String       @id @default(uuid())
+  clientId      String
+  client        Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  integrationId String
+  integration   Integrations @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  externalId    String       // ID da campanha na Meta ou Google
+  name          String
+  status        String       // ACTIVE, PAUSED, etc.
+  source        IntegrationType
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  metrics Metric[]
+}
+
+model Metric {
+  id            String          @id @default(uuid())
+  clientId      String
+  client        Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaignId    String?
+  campaign      Campaign?       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  date          DateTime
+  source        IntegrationType
+
+  // Ads Metrics (Meta & Google Ads)
+  impressions   Int?            @default(0)
+  reach         Int?            @default(0)
+  clicks        Int?            @default(0)
+  conversions   Int?            @default(0)
+  spend         Float?          @default(0.0)
+  revenue       Float?          @default(0.0)
+
+  // GA4 Metrics
+  users         Int?            @default(0)
+  sessions      Int?            @default(0)
+  engagementRate Float?         @default(0.0)
+
+  // Search Console Metrics
+  ctr           Float?          @default(0.0)
+  avgPosition   Float?          @default(0.0)
+
+  createdAt     DateTime        @default(now())
+}
+
+model WhatsAppLead {
+  id        String   @id @default(uuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String?
+  whatsapp  String
+  origin    String   // Ex: "Instagram", "Google", "Indicação"
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+model Report {
+  id               String       @id @default(uuid())
+  clientId         String
+  client           Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name             String
+  periodStart      DateTime
+  periodEnd        DateTime
+  layoutConfig     Json         // Configuração dos widgets e seções
+  pdfUrl           String?
+  scheduleType     ScheduleType @default(MANUAL)
+  scheduledEmails  String[]
+  scheduledWhatsapps String[]
+  lastSentAt       DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+model Plan {
+  id             String   @id @default(uuid())
+  name           String
+  price          Float
+  maxClients     Int
+  maxIntegrations Int
+  features       Json     // Lista de recursos em JSON
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(uuid())
+  agencyId           String
+  agency             Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  planId             String
+  plan               Plan               @relation(fields: [planId], references: [id], onDelete: Cascade)
+  status             SubscriptionStatus @default(ACTIVE)
+  stripeSubscriptionId String?
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
